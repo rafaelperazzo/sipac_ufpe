@@ -1,6 +1,6 @@
 # Monitoramento SIPAC UFPE — Departamento de Nutrição
 
-Script em Python + Playwright para consultar diariamente o processo mais recente do interessado **Departamento de Nutrição** no SIPAC/UFPE e enviar um e-mail via comando `mail` caso o assunto contenha termos relacionados a **convocação**, **concurso** ou **aposentadoria**.
+Script em Python + Playwright para consultar diariamente o processo mais recente do interessado **Departamento de Nutrição** no SIPAC/UFPE e enviar um e-mail via comando `mail` sempre que um novo processo for encontrado (destacando no assunto caso contenha **convocação**, **concurso** ou **aposentadoria**).
 
 ## Instalação na VPS
 

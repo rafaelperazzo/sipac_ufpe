@@ -96,10 +96,19 @@ def buscar_processo_mais_recente(timeout_ms: int = 30000) -> Processo:
 
 def enviar_email(processo: Processo, palavras_encontradas: list[str]) -> None:
     """Envia o alerta usando o comando `mail` do Linux."""
-    assunto_email = f"[SIPAC UFPE] Processo relevante: {processo.numero}"
+    if palavras_encontradas:
+        assunto_email = (
+            f"[SIPAC UFPE] Novo processo ({', '.join(palavras_encontradas)}): "
+            f"{processo.numero}"
+        )
+        destaque = f"Palavras-chave detectadas: {', '.join(palavras_encontradas)}\n"
+    else:
+        assunto_email = f"[SIPAC UFPE] Novo processo: {processo.numero}"
+        destaque = ""
+
     corpo = (
-        f"Foi encontrado um processo recente no SIPAC/UFPE para '{INTERESSADO_BUSCA}' "
-        f"com termo(s) de interesse ({', '.join(palavras_encontradas)}).\n\n"
+        f"Foi encontrado um novo processo no SIPAC/UFPE para '{INTERESSADO_BUSCA}'.\n"
+        f"{destaque}\n"
         f"Número: {processo.numero}\n"
         f"Assunto: {processo.assunto}\n"
         f"Interessado: {processo.interessado}\n"
@@ -159,15 +168,12 @@ def main() -> int:
     palavras = contem_palavra_chave(processo.assunto)
     if palavras:
         print(f"Palavras-chave encontradas: {', '.join(palavras)}")
-        if args.dry_run:
-            print(f"[dry-run] E-mail seria enviado para {EMAIL_DESTINO}.")
-        else:
-            enviar_email(processo, palavras)
-            print(f"E-mail enviado para {EMAIL_DESTINO}.")
-    else:
-        print("Assunto não contém palavras-chave monitoradas.")
 
-    if not args.dry_run:
+    if args.dry_run:
+        print(f"[dry-run] E-mail seria enviado para {EMAIL_DESTINO}.")
+    else:
+        enviar_email(processo, palavras)
+        print(f"E-mail enviado para {EMAIL_DESTINO}.")
         salvar_ultimo_processo(processo.numero)
 
     return 0
