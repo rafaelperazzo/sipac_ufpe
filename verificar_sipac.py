@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 PORTAL_URL = "https://sipac.ufpe.br/public/jsp/portal.jsf"
 BASE_URL = "https://sipac.ufpe.br"
 INTERESSADO_BUSCA = "Departamento de Nutrição"
-EMAIL_DESTINO = "rafaelperazzo@gmail.com"
+EMAIL_DESTINOS = ("rafaelperazzo@gmail.com", "elidamara92@gmail.com")
 PALAVRAS_CHAVE = ("convocacao", "concurso", "aposentadoria")
 STATE_FILE = Path(__file__).resolve().parent / "ultimo_processo.txt"
 
@@ -116,7 +116,7 @@ def enviar_email(processo: Processo, palavras_encontradas: list[str]) -> None:
         f"Detalhes: {processo.link}\n"
     )
     subprocess.run(
-        ["mail", "-s", assunto_email, EMAIL_DESTINO],
+        ["mail", "-s", assunto_email, *EMAIL_DESTINOS],
         input=corpo,
         text=True,
         check=True,
@@ -169,11 +169,12 @@ def main() -> int:
     if palavras:
         print(f"Palavras-chave encontradas: {', '.join(palavras)}")
 
+    destinatarios = ", ".join(EMAIL_DESTINOS)
     if args.dry_run:
-        print(f"[dry-run] E-mail seria enviado para {EMAIL_DESTINO}.")
+        print(f"[dry-run] E-mail seria enviado para {destinatarios}.")
     else:
         enviar_email(processo, palavras)
-        print(f"E-mail enviado para {EMAIL_DESTINO}.")
+        print(f"E-mail enviado para {destinatarios}.")
         salvar_ultimo_processo(processo.numero)
 
     return 0
