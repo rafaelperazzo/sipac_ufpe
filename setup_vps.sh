@@ -22,18 +22,6 @@ echo "==> Instalando dependências Python..."
 "$VENV_DIR/bin/pip" install --upgrade pip
 "$VENV_DIR/bin/pip" install -r "$SCRIPT_DIR/requirements.txt"
 
-echo "==> Instalando Chromium do Playwright..."
-"$VENV_DIR/bin/playwright" install chromium
-
-echo "==> Instalando dependências de sistema do Chromium..."
-if [ "$(id -u)" -eq 0 ]; then
-  "$VENV_DIR/bin/playwright" install-deps chromium
-elif command -v sudo >/dev/null 2>&1; then
-  sudo "$VENV_DIR/bin/playwright" install-deps chromium
-else
-  echo "Aviso: execute como root ou com sudo: $VENV_DIR/bin/playwright install-deps chromium" >&2
-fi
-
 echo ""
 echo "=================================================================="
 echo "Ambiente configurado com sucesso!"

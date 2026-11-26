@@ -9,10 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 import unicodedata
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from playwright.sync_api import sync_playwright
+from bs4 import BeautifulSoup
+import requests
 
 PORTAL_URL = "https://sipac.ufpe.br/public/jsp/portal.jsf"
 BASE_URL = "https://sipac.ufpe.br"
@@ -47,51 +47,81 @@ def contem_palavra_chave(assunto: str) -> list[str]:
     return [kw for kw in PALAVRAS_CHAVE if kw in assunto_norm]
 
 
-def buscar_processo_mais_recente(timeout_ms: int = 30000) -> Processo:
-    """Acessa o SIPAC/UFPE, consulta pelo interessado e retorna a primeira linha."""
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(locale="pt-BR")
-        page = context.new_page()
-        page.set_default_timeout(timeout_ms)
+def buscar_processo_mais_recente(timeout_s: int = 30) -> Processo:
+    """Consulta o SIPAC/UFPE via HTTP direto (JSF POST) e retorna a primeira linha."""
+    session = requests.Session()
+    session.headers.update({"User-Agent": "Mozilla/5.0"})
 
-        try:
-            page.goto(PORTAL_URL, wait_until="networkidle")
+    resp_get = session.get(PORTAL_URL, timeout=timeout_s)
+    resp_get.raise_for_status()
 
-            checkbox = page.locator("#interessado_p")
-            if not checkbox.is_visible():
-                page.locator("#l-processos").click()
-                checkbox.wait_for(state="visible")
+    encoding = resp_get.encoding or "iso-8859-1"
+    soup = BeautifulSoup(resp_get.text, "html.parser")
+    form = soup.find("form", id="processoForm")
+    if form is None:
+        raise RuntimeError("Formulário #processoForm não encontrado no portal.")
 
-            if not checkbox.is_checked():
-                checkbox.check()
+    data: dict[str, str] = {}
+    for inp in form.find_all("input"):
+        name = inp.get("name")
+        if not name:
+            continue
+        itype = (inp.get("type") or "").lower()
+        if itype == "checkbox":
+            if name == "tipo_consulta_interessado":
+                data[name] = inp.get("value") or "200"
+        elif itype == "submit":
+            if inp.get("value") == "Consultar Processo":
+                data[name] = "Consultar Processo"
+        else:
+            data[name] = inp.get("value") or ""
 
-            page.locator('#processoForm input[name="INTERESSADO"]').fill(INTERESSADO_BUSCA)
-            page.locator(
-                'form#processoForm input[type="submit"][value="Consultar Processo"]'
-            ).click()
+    select = form.find("select")
+    if select and select.get("name"):
+        first_opt = select.find("option")
+        data[select["name"]] = (first_opt.get("value") if first_opt else None) or "0"
 
-            primeira_linha = page.locator("table.listagem tbody tr").first
-            primeira_linha.wait_for(state="visible")
+    data["INTERESSADO"] = INTERESSADO_BUSCA
 
-            celulas = primeira_linha.locator("td")
-            numero = celulas.nth(0).inner_text().strip()
-            assunto = celulas.nth(1).inner_text().strip()
-            interessado = celulas.nth(2).inner_text().strip()
-            origem = celulas.nth(3).inner_text().strip()
+    action_url = urljoin(PORTAL_URL, form.get("action") or "")
+    payload = urlencode(data, encoding=encoding)
+    resp_post = session.post(
+        action_url,
+        data=payload,
+        headers={"Content-Type": f"application/x-www-form-urlencoded; charset={encoding}"},
+        timeout=timeout_s,
+    )
+    resp_post.raise_for_status()
 
-            href = celulas.nth(4).locator("a").get_attribute("href") or ""
-            link = urljoin(BASE_URL, href) if href else PORTAL_URL
+    soup_res = BeautifulSoup(resp_post.text, "html.parser")
+    tabela = soup_res.find("table", class_="listagem")
+    if tabela is None:
+        raise RuntimeError("Tabela de resultados (table.listagem) não encontrada.")
 
-            return Processo(
-                numero=numero,
-                assunto=assunto,
-                interessado=interessado,
-                origem=origem,
-                link=link,
-            )
-        finally:
-            browser.close()
+    primeira_linha = tabela.select_one("tbody tr")
+    if primeira_linha is None:
+        raise RuntimeError("Nenhuma linha encontrada na tabela de resultados.")
+
+    celulas = primeira_linha.find_all("td")
+    if len(celulas) < 5:
+        raise RuntimeError("Estrutura inesperada nas colunas da tabela de resultados.")
+
+    numero = celulas[0].get_text(strip=True)
+    assunto = celulas[1].get_text(strip=True)
+    interessado = celulas[2].get_text(strip=True)
+    origem = celulas[3].get_text(strip=True)
+
+    link_tag = celulas[4].find("a")
+    href = link_tag.get("href", "") if link_tag else ""
+    link = urljoin(BASE_URL, href) if href else PORTAL_URL
+
+    return Processo(
+        numero=numero,
+        assunto=assunto,
+        interessado=interessado,
+        origem=origem,
+        link=link,
+    )
 
 
 def enviar_email(processo: Processo, palavras_encontradas: list[str]) -> None:
@@ -151,7 +181,7 @@ def main() -> int:
 
     try:
         processo = buscar_processo_mais_recente()
-    except PlaywrightTimeoutError as exc:
+    except requests.Timeout as exc:
         print(f"Erro de timeout ao consultar o SIPAC: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
